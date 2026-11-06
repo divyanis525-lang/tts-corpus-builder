@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg
+*.egg-info/
+dist/
+build/
+eggs/
+.eggs/
+lib/
+lib64/
+*.so
+
+# Virtual environments
+.venv/
+venv/
+env/
+.env
+
+# Corpus data (do not commit — these can be hundreds of MB)
+transcripts/
+output/
+
+# API keys / secrets
+.env
+*.env
+secrets.yaml
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/
+*.swp
