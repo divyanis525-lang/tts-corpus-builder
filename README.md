@@ -84,16 +84,75 @@ python scripts/4_audit_entities.py
 python scripts/5_export.py
 ```
 
-## Output Format
+## Output Formats (Mr-Meeseks & TTS Compatible)
 
-### `output/final_corpus.jsonl`
+Step 5 exports files in multiple formats ready for voice cloning pipelines:
+
+### 1. `output/sentences.jsonl` (Direct input to Mr-Meeseks `text_source`)
+Matches `Mr-Meeseks` input expectations (`data/sentences.jsonl`), including named entity `keys`, Channel Name, Video Title, and URL:
 ```json
-{"id": "finance_vid01_001", "domain": "finance", "video_id": "vid01", "word_count": 48, "est_duration_sec": 21.8, "text": "भारतीय रिजर्व बैंक ने ब्याज दरों में कोई बदलाव नहीं किया है।"}
+{
+  "id": "finance_vid01_0001",
+  "text": "भारतीय रिजर्व बैंक ने ब्याज दरों में कोई बदलाव नहीं करने का फैसला लिया है।",
+  "category": "finance",
+  "corpus": "finance",
+  "keys": ["भारतीय रिजर्व बैंक", "ब्याज दरों"],
+  "channel": "Zee Business",
+  "title": "RBI Policy Update Live",
+  "url": "https://www.youtube.com/watch?v=vid01",
+  "video_id": "vid01",
+  "word_count": 35,
+  "est_duration_sec": 15.9
+}
 ```
 
-### `output/metadata.csv` (LJSpeech format)
+### 2. `output/manifest.jsonl` (Matches `Mr-Meeseks` `src/schema.py` ManifestRecord)
+Full manifest conforming to the competition / PS schema:
+```json
+{
+  "id": "finance_vid01_0001",
+  "audio": "audio/finance_vid01_0001.wav",
+  "duration": 15.9,
+  "speaker_id": "finance_speaker",
+  "source": {
+    "corpus": "finance",
+    "source_file": "vid01.txt",
+    "start": 0.0,
+    "end": 15.9,
+    "synthetic": true,
+    "model": "omnivoice",
+    "voice": "default",
+    "channel": "Zee Business",
+    "video_title": "RBI Policy Update Live",
+    "url": "https://www.youtube.com/watch?v=vid01"
+  },
+  "sentences": [
+    {
+      "hi_text": "भारतीय रिजर्व बैंक ने ब्याज दरों में कोई बदलाव नहीं करने का फैसला लिया है।",
+      "hi_start": null,
+      "hi_end": null,
+      "en_text": "",
+      "en_alt": []
+    }
+  ],
+  "hi_words": [],
+  "translation_method": "",
+  "pipeline": {
+    "channel": "Zee Business",
+    "video_title": "RBI Policy Update Live",
+    "url": "https://www.youtube.com/watch?v=vid01",
+    "domain": "finance",
+    "word_count": 35
+  }
+}
 ```
-finance_vid01_001|भारतीय रिजर्व बैंक ने...|भारतीय रिजर्व बैंक ने...
+
+### 3. `output/final_corpus.jsonl` (General JSONL)
+Standard metadata format with `channel`, `title`, and `url`.
+
+### 4. `output/metadata.csv` (LJSpeech format)
+```text
+finance_vid01_0001|भारतीय रिजर्व बैंक ने...|भारतीय रिजर्व बैंक ने...
 ```
 
 ## Supported Domains (Default)

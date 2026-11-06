@@ -166,6 +166,19 @@ def run(domain: str | None = None):
             video_id = cfile.stem.replace("_clean", "")
             text = cfile.read_text(encoding="utf-8")
 
+            # Load video metadata if available
+            meta_file = dom_dir / f"{video_id}.meta.json"
+            meta = {}
+            if meta_file.exists():
+                try:
+                    meta = json.loads(meta_file.read_text(encoding="utf-8"))
+                except Exception:
+                    pass
+
+            channel = meta.get("channel", "")
+            title = meta.get("title", "")
+            url = meta.get("url", f"https://www.youtube.com/watch?v={video_id}")
+
             sentences = split_sentences(text, sent_min, sent_max)
             # Cross-video deduplication
             deduped = []
@@ -181,6 +194,9 @@ def run(domain: str | None = None):
                     "id": f"{dom}_{video_id}_{idx:04d}",
                     "domain": dom,
                     "video_id": video_id,
+                    "channel": channel,
+                    "title": title,
+                    "url": url,
                     "word_count": wc,
                     "est_duration_sec": round(wc / wps, 1),
                     "text": clip,

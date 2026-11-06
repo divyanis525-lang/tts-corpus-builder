@@ -1,12 +1,14 @@
 """
 scripts/step5_export.py
 ───────────────────────
-Step 5: Exports the final, clean corpus in two formats:
-
-  1. output/final_corpus.jsonl    — one JSON object per line (primary handoff format)
-  2. output/metadata.csv          — LJSpeech pipe-delimited format (for VITS/StyleTTS2/Piper)
-
-Also prints a summary statistics table.
+Step 5: Exports the final, clean corpus in formats compatible with:
+  1. output/sentences.jsonl     — Direct input text_source for Mr-Meeseks (Inter IIT Sarvam TTS)
+                                  Includes id, text, category, corpus, keys (named entities),
+                                  channel, title, url, video_id, word_count, est_duration_sec
+  2. output/manifest.jsonl      — Full ManifestRecord schema from Mr-Meeseks (src/schema.py)
+                                  Includes source (with channel, title, url), sentences, pipeline
+  3. output/final_corpus.jsonl  — Standard JSONL with all metadata for general TTS pipelines
+  4. output/metadata.csv        — LJSpeech pipe-delimited format (id|text|text)
 """
 
 import json
@@ -18,7 +20,33 @@ from utils.config_loader import load_config
 
 ROOT = Path(__file__).parent.parent
 OUTPUT_DIR = ROOT / "output"
+GAZETTEERS_DIR = ROOT / "gazetteers"
 PACKED_PATH = OUTPUT_DIR / "packed_clips.jsonl"
+
+
+def load_all_gazetteer_entities() -> list[str]:
+    """Load all entities across gazetteer files to populate 'keys' for Mr-Meeseks."""
+    entities = []
+    if GAZETTEERS_DIR.exists():
+        for f in GAZETTEERS_DIR.glob("*.txt"):
+            for line in f.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if line and not line.startswith("#"):
+                    entities.append(line)
+    # Sort by length descending so longer phrases match first
+    entities.sort(key=len, reverse=True)
+    return entities
+
+
+def find_keys_in_text(text: str, entities: list[str]) -> list[str]:
+    """Find named entities present in text to populate the keys field."""
+    found = []
+    for e in entities:
+        if e in text:
+            found.append(e)
+            if len(found) >= 10:  # limit to top 10 keys per clip
+                break
+    return found
 
 
 def run(domain: str | None = None):
@@ -36,7 +64,7 @@ def run(domain: str | None = None):
         for line in f:
             if line.strip():
                 r = json.loads(line)
-                if domain is None or r["domain"] == domain:
+                if domain is None or r.get("domain") == domain:
                     records.append(r)
 
     if not records:
@@ -44,16 +72,92 @@ def run(domain: str | None = None):
         return
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    gazetteer_entities = load_all_gazetteer_entities()
 
-    # ── Export JSONL ──────────────────────────────────────────────────────────
+    # ── 1. Export sentences.jsonl (Direct input for Mr-Meeseks text_source) ──
+    sentences_path = OUTPUT_DIR / "sentences.jsonl"
+    with open(sentences_path, "w", encoding="utf-8") as f:
+        for r in records:
+            text = r["text"]
+            keys = find_keys_in_text(text, gazetteer_entities)
+            item = {
+                "id": r["id"],
+                "text": text,
+                "category": r.get("domain", "general"),
+                "corpus": r.get("domain", "youtube-transcripts"),
+                "keys": keys,
+                "channel": r.get("channel", ""),
+                "title": r.get("title", ""),
+                "url": r.get("url", f"https://www.youtube.com/watch?v={r.get('video_id', '')}"),
+                "video_id": r.get("video_id", ""),
+                "word_count": r.get("word_count", len(text.split())),
+                "est_duration_sec": r.get("est_duration_sec", round(len(text.split()) / wps, 1)),
+            }
+            f.write(json.dumps(item, ensure_ascii=False) + "\n")
+    print(f"\n  ✓ Mr-Meeseks sentences.jsonl saved → {sentences_path}")
+
+    # ── 2. Export manifest.jsonl (Conforming to Mr-Meeseks src/schema.py) ───
+    manifest_path = OUTPUT_DIR / "manifest.jsonl"
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        for r in records:
+            duration = float(r.get("est_duration_sec", round(r.get("word_count", 0) / wps, 3)))
+            dom = r.get("domain", "general")
+            vid_id = r.get("video_id", "")
+            channel = r.get("channel", "")
+            title = r.get("title", "")
+            url = r.get("url", f"https://www.youtube.com/watch?v={vid_id}")
+
+            manifest_rec = {
+                "id": r["id"],
+                "audio": f"audio/{r['id']}.wav",
+                "duration": round(duration, 3),
+                "speaker_id": f"{dom}_speaker",
+                "source": {
+                    "corpus": dom,
+                    "source_file": f"{vid_id}.txt",
+                    "start": 0.0,
+                    "end": round(duration, 3),
+                    "synthetic": True,
+                    "model": "omnivoice",
+                    "voice": "default",
+                    "channel": channel,
+                    "video_title": title,
+                    "url": url,
+                },
+                "sentences": [
+                    {
+                        "hi_text": r["text"],
+                        "hi_start": None,
+                        "hi_end": None,
+                        "en_text": "",
+                        "en_alt": [],
+                    }
+                ],
+                "hi_words": [],
+                "translation_method": "",
+                "pipeline": {
+                    "channel": channel,
+                    "video_title": title,
+                    "url": url,
+                    "domain": dom,
+                    "word_count": r.get("word_count", len(r["text"].split())),
+                },
+            }
+            f.write(json.dumps(manifest_rec, ensure_ascii=False) + "\n")
+    print(f"  ✓ Mr-Meeseks manifest.jsonl saved  → {manifest_path}")
+
+    # ── 3. Export final_corpus.jsonl (General TTS format) ───────────────────
     if export_jsonl:
         jsonl_path = OUTPUT_DIR / "final_corpus.jsonl"
         with open(jsonl_path, "w", encoding="utf-8") as f:
             for r in records:
-                f.write(json.dumps(r, ensure_ascii=False) + "\n")
-        print(f"\n  ✓ JSONL saved → {jsonl_path}")
+                row_copy = dict(r)
+                if "url" not in row_copy:
+                    row_copy["url"] = f"https://www.youtube.com/watch?v={r.get('video_id', '')}"
+                f.write(json.dumps(row_copy, ensure_ascii=False) + "\n")
+        print(f"  ✓ final_corpus.jsonl saved         → {jsonl_path}")
 
-    # ── Export LJSpeech CSV ───────────────────────────────────────────────────
+    # ── 4. Export LJSpeech CSV ──────────────────────────────────────────────
     if export_csv:
         csv_path = OUTPUT_DIR / "metadata.csv"
         with open(csv_path, "w", encoding="utf-8", newline="") as f:
@@ -61,14 +165,13 @@ def run(domain: str | None = None):
             writer = csv.writer(f, delimiter="|", quoting=csv.QUOTE_NONE, escapechar="\\")
             for r in records:
                 writer.writerow([r["id"], r["text"], r["text"]])
-        print(f"  ✓ LJSpeech CSV saved → {csv_path}")
+        print(f"  ✓ LJSpeech metadata.csv saved      → {csv_path}")
 
-    # ── Summary Statistics ────────────────────────────────────────────────────
+    # ── Summary Statistics ──────────────────────────────────────────────────
     total_words = sum(r["word_count"] for r in records)
     total_secs = sum(r["est_duration_sec"] for r in records)
     total_hrs = total_secs / 3600
 
-    # Bin distribution
     bin_counts = defaultdict(int)
     for r in records:
         sec = r["est_duration_sec"]
@@ -79,20 +182,19 @@ def run(domain: str | None = None):
         else:
             bin_counts["40–60s"] += 1
 
-    # Domain hours
     domain_hrs: dict[str, float] = defaultdict(float)
     domain_clips: dict[str, int] = defaultdict(int)
     for r in records:
         domain_hrs[r["domain"]] += r["est_duration_sec"] / 3600
         domain_clips[r["domain"]] += 1
 
-    print("\n" + "═"*60)
-    print("  📊  FINAL CORPUS SUMMARY")
-    print("═"*60)
+    print("\n" + "═" * 65)
+    print("  📊  FINAL CORPUS SUMMARY (Mr-Meeseks Compatible)")
+    print("═" * 65)
     print(f"  Total clips      : {len(records):,}")
     print(f"  Total words      : {total_words:,}")
     print(f"  Est. total hours : {total_hrs:.1f} hrs (at {wps} w/s)")
-    print(f"  Avg clip length  : {total_secs/len(records):.1f} s")
+    print(f"  Avg clip length  : {total_secs / len(records):.1f} s")
     print()
     print("  Duration Distribution:")
     for label, count in sorted(bin_counts.items()):
@@ -104,23 +206,23 @@ def run(domain: str | None = None):
     print(f"  {'─'*22}  {'─'*6}  {'─'*8}")
     for dom in sorted(domain_hrs.keys()):
         print(f"  {dom:<22} {domain_clips[dom]:>6}  {domain_hrs[dom]:>7.2f}h")
-    print("═"*60)
+    print("═" * 65)
 
-    # ── Quality Check ─────────────────────────────────────────────────────────
+    # Quality check against Mr-Meeseks rules
     lo_w: int = cfg.get("clip_min_words", 22)
     hi_w: int = cfg.get("clip_max_words", 120)
     out_of_range = [r for r in records if not (lo_w <= r["word_count"] <= hi_w)]
     no_punct = [r for r in records if not r["text"].rstrip()[-1:] in {"।", ".", "?", "!"}]
 
-    print("\n  Quality Checks:")
+    print("\n  Quality Checks (Mr-Meeseks PS Rules):")
     if out_of_range:
         print(f"  ⚠  {len(out_of_range)} clips outside word range [{lo_w}, {hi_w}]")
     else:
-        print(f"  ✓ All clips within word range [{lo_w}, {hi_w}]")
+        print(f"  ✓ All clips within word range [{lo_w}, {hi_w}] (10-60s)")
     if no_punct:
-        print(f"  ⚠  {len(no_punct)} clips do not end with sentence punctuation")
+        print(f"  ⚠  {len(no_punct)} clips missing sentence-final punctuation")
     else:
-        print(f"  ✓ All clips end with sentence punctuation")
+        print(f"  ✓ All clips end with sentence-final punctuation (।, ., ?, !)")
     print()
 
 

@@ -1,14 +1,15 @@
 """
 scripts/step1_download.py
-─────────────────────────
+â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 Step 1: Reads playlist URLs from playlists/<domain>.txt files,
 downloads transcripts using youtube-transcript-api (preferred)
-or yt-dlp as fallback, and saves each video as a plain .txt file
-under transcripts/<domain>/<video_id>.txt
+or yt-dlp as fallback, and saves each video as:
+  transcripts/<domain>/<video_id>.txt       â€” raw transcript text
+  transcripts/<domain>/<video_id>.meta.json â€” {title, channel, url, video_id}
 """
 
 import os
-import re
+import json
 from pathlib import Path
 from tqdm import tqdm
 
@@ -19,25 +20,47 @@ PLAYLISTS_DIR = ROOT / "playlists"
 TRANSCRIPTS_DIR = ROOT / "transcripts"
 
 
-def get_playlist_video_ids(playlist_url: str) -> list[str]:
-    """Extract video IDs from a YouTube playlist using yt-dlp."""
-    import subprocess, json
+def get_playlist_entries(playlist_url: str) -> list[dict]:
+    """
+    Extract video IDs, titles, and channel names from a YouTube playlist.
+    Returns list of {id, title, channel, url}.
+    """
+    import subprocess
     result = subprocess.run(
         ["yt-dlp", "--flat-playlist", "-J", playlist_url],
         capture_output=True, text=True, encoding="utf-8"
     )
     if result.returncode != 0:
-        print(f"    ✗ yt-dlp failed for {playlist_url}: {result.stderr[:200]}")
+        print(f"    âœ— yt-dlp failed for {playlist_url}: {result.stderr[:200]}")
         return []
-    data = json.loads(result.stdout)
-    return [entry["id"] for entry in data.get("entries", []) if entry.get("id")]
+
+    import re
+    try:
+        data = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        print(f"    âœ— Failed to parse yt-dlp output for {playlist_url}")
+        return []
+
+    entries = []
+    for entry in data.get("entries", []):
+        vid_id = entry.get("id")
+        if not vid_id:
+            continue
+        entries.append({
+            "video_id": vid_id,
+            "title": entry.get("title", ""),
+            "channel": entry.get("channel", entry.get("uploader", "")),
+            "url": f"https://www.youtube.com/watch?v={vid_id}",
+            "playlist_url": playlist_url,
+        })
+    return entries
 
 
 def fetch_transcript_api(video_id: str, language: str) -> str | None:
-    """Try youtube-transcript-api first (faster, no yt-dlp needed)."""
+    """Try youtube-transcript-api first (faster, no yt-dlp needed for transcript)."""
     try:
         from youtube_transcript_api import YouTubeTranscriptApi
-        lang_prefs = [language, "hi", "en"] if language not in ["hi", "en"] else [language]
+        lang_prefs = [language, "hi", "en"] if language not in ["hi", "en"] else [language, "en"]
         transcript = YouTubeTranscriptApi.get_transcript(video_id, languages=lang_prefs)
         return " ".join([t["text"] for t in transcript])
     except Exception:
@@ -60,7 +83,6 @@ def fetch_transcript_ytdlp(video_id: str) -> str | None:
         if not vtt_files:
             return None
         raw = vtt_files[0].read_text(encoding="utf-8")
-        # Strip VTT headers, timestamps and formatting tags
         lines = raw.splitlines()
         text_lines = []
         prev = ""
@@ -68,25 +90,34 @@ def fetch_transcript_ytdlp(video_id: str) -> str | None:
             line = line.strip()
             if not line or line.startswith("WEBVTT") or re2.match(r"^\d{2}:\d{2}", line):
                 continue
-            line = re2.sub(r"<[^>]+>", "", line)   # remove <c>, <i> tags
+            line = re2.sub(r"<[^>]+>", "", line)
             if line and line != prev:
                 text_lines.append(line)
                 prev = line
         return " ".join(text_lines)
 
 
+def fetch_video_meta(video_id: str) -> dict:
+    """Fetch title and channel for a video if not already known from playlist."""
+    import subprocess
+    result = subprocess.run(
+        ["yt-dlp", "--skip-download", "--print", "%(title)s\t%(channel)s", f"https://www.youtube.com/watch?v={video_id}"],
+        capture_output=True, text=True, encoding="utf-8"
+    )
+    if result.returncode == 0 and "\t" in result.stdout:
+        parts = result.stdout.strip().split("\t", 1)
+        return {"title": parts[0], "channel": parts[1] if len(parts) > 1 else ""}
+    return {"title": "", "channel": ""}
+
+
 def run(domain: str | None = None):
     cfg = load_config()
-    language = cfg.get("language", "hi").replace("-en", "").replace("hi", "hi")
+    language = cfg.get("language", "hi").split("-")[0]  # "hi-en" â†’ "hi"
 
-    # Collect domains to process
-    if domain:
-        playlist_files = [PLAYLISTS_DIR / f"{domain}.txt"]
-    else:
-        playlist_files = sorted(PLAYLISTS_DIR.glob("*.txt"))
+    playlist_files = [PLAYLISTS_DIR / f"{domain}.txt"] if domain else sorted(PLAYLISTS_DIR.glob("*.txt"))
 
     if not playlist_files:
-        print("  ✗ No playlist files found in playlists/. Create <domain>.txt files.")
+        print("  âœ— No playlist files found in playlists/. Create <domain>.txt files with YouTube playlist URLs.")
         return
 
     for pfile in playlist_files:
@@ -94,42 +125,70 @@ def run(domain: str | None = None):
         out_dir = TRANSCRIPTS_DIR / dom
         out_dir.mkdir(parents=True, exist_ok=True)
 
-        urls = [u.strip() for u in pfile.read_text(encoding="utf-8").splitlines()
-                if u.strip() and not u.strip().startswith("#")]
-
+        urls = [
+            u.strip() for u in pfile.read_text(encoding="utf-8").splitlines()
+            if u.strip() and not u.strip().startswith("#")
+        ]
         if not urls:
-            print(f"  [skip] {dom}: no URLs found in {pfile.name}")
+            print(f"  [skip] {dom}: no URLs in {pfile.name}")
             continue
 
         print(f"\n  Domain: {dom}  ({len(urls)} playlist(s))")
 
-        all_video_ids: list[str] = []
+        all_entries: list[dict] = []
         for url in urls:
-            ids = get_playlist_video_ids(url)
-            print(f"    ↳ {url[:60]}...  → {len(ids)} videos")
-            all_video_ids.extend(ids)
+            entries = get_playlist_entries(url)
+            print(f"    â†³ {url[:70]}  â†’ {len(entries)} videos")
+            all_entries.extend(entries)
 
-        # Deduplicate
-        all_video_ids = list(dict.fromkeys(all_video_ids))
+        # Deduplicate by video_id
+        seen_ids: set[str] = set()
+        unique_entries: list[dict] = []
+        for e in all_entries:
+            if e["video_id"] not in seen_ids:
+                seen_ids.add(e["video_id"])
+                unique_entries.append(e)
 
         success = 0
-        for vid_id in tqdm(all_video_ids, desc=f"    Downloading {dom}", unit="video"):
-            out_path = out_dir / f"{vid_id}.txt"
-            if out_path.exists():
+        for entry in tqdm(unique_entries, desc=f"    Fetching {dom}", unit="video"):
+            vid_id = entry["video_id"]
+            txt_path = out_dir / f"{vid_id}.txt"
+            meta_path = out_dir / f"{vid_id}.meta.json"
+
+            # Save metadata (title, channel, url) alongside transcript
+            if not meta_path.exists():
+                meta = {
+                    "video_id": vid_id,
+                    "title": entry.get("title", ""),
+                    "channel": entry.get("channel", ""),
+                    "url": entry.get("url", f"https://www.youtube.com/watch?v={vid_id}"),
+                    "playlist_url": entry.get("playlist_url", ""),
+                    "domain": dom,
+                }
+                # If title/channel missing (e.g. from manual URL entry), fetch them
+                if not meta["title"]:
+                    fetched = fetch_video_meta(vid_id)
+                    meta.update(fetched)
+                meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+
+            if txt_path.exists():
                 success += 1
-                continue  # already downloaded
+                continue
 
             transcript = fetch_transcript_api(vid_id, language)
             if not transcript:
                 transcript = fetch_transcript_ytdlp(vid_id)
+
             if transcript:
-                out_path.write_text(transcript, encoding="utf-8")
+                txt_path.write_text(transcript, encoding="utf-8")
                 success += 1
             else:
-                print(f"\n    ✗ No transcript available for {vid_id} — skipping")
+                title_preview = entry.get("title", "")[:50]
+                print(f"\n    ✗ No transcript for {vid_id} ({title_preview}) — skipped")
 
-        print(f"  ✓ {dom}: {success}/{len(all_video_ids)} transcripts saved")
+        print(f"  ✓ {dom}: {success}/{len(unique_entries)} transcripts saved")
 
 
 if __name__ == "__main__":
     run()
+
