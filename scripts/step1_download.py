@@ -22,27 +22,36 @@ TRANSCRIPTS_DIR = ROOT / "transcripts"
 
 def get_playlist_entries(playlist_url: str) -> list[dict]:
     """
-    Extract video IDs, titles, and channel names from a YouTube playlist.
+    Extract video IDs, titles, and channel names from a YouTube playlist or video URL.
     Returns list of {id, title, channel, url}.
     """
     import subprocess
-    result = subprocess.run(
-        ["yt-dlp", "--flat-playlist", "-J", playlist_url],
-        capture_output=True, text=True, encoding="utf-8"
-    )
-    if result.returncode != 0:
-        print(f"    âœ— yt-dlp failed for {playlist_url}: {result.stderr[:200]}")
+    try:
+        result = subprocess.run(
+            ["yt-dlp", "--flat-playlist", "-J", playlist_url],
+            capture_output=True, text=True, encoding="utf-8"
+        )
+    except FileNotFoundError:
+        print(f"    ✗ yt-dlp executable not found. Please install: pip install yt-dlp")
         return []
 
-    import re
+    if result.returncode != 0:
+        print(f"    ✗ yt-dlp failed for {playlist_url}: {result.stderr[:200]}")
+        return []
+
     try:
         data = json.loads(result.stdout)
     except json.JSONDecodeError:
-        print(f"    âœ— Failed to parse yt-dlp output for {playlist_url}")
+        print(f"    ✗ Failed to parse yt-dlp output for {playlist_url}")
         return []
 
     entries = []
-    for entry in data.get("entries", []):
+    # If single video, yt-dlp returns top-level object
+    raw_entries = data.get("entries")
+    if raw_entries is None and data.get("id"):
+        raw_entries = [data]
+
+    for entry in (raw_entries or []):
         vid_id = entry.get("id")
         if not vid_id:
             continue

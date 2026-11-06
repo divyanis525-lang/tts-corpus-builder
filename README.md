@@ -58,19 +58,21 @@ tts-corpus-builder/
 pip install -r requirements.txt
 ```
 
-### 2. Add Your Playlist URLs
-Create one `.txt` file per domain inside `playlists/`, with one YouTube Playlist URL per line:
-
+### 2. Launch the Web Interface (Recommended)
+You can run the full pipeline directly from a web UI:
+```bash
+python app.py
 ```
-# playlists/finance.txt
-https://www.youtube.com/playlist?list=PLxxxx
-https://www.youtube.com/playlist?list=PLyyyy
-```
+Open **`http://127.0.0.1:5000`** in your browser to:
+- Input / paste YouTube playlist URLs per domain.
+- Trigger pipeline runs with real-time logs.
+- Search and inspect generated clips with Channel, Title, URL, Duration, and Named Entity keys.
+- Download `sentences.jsonl` (for Mr-Meeseks), `manifest.jsonl`, or all files as a `.zip`.
 
-### 3. Configure Settings
-Edit `config.yaml` to set your language, word-per-second rate, and which steps to run.
+---
 
-### 4. Run the Full Pipeline
+### Alternative: CLI Usage
+Create `.txt` files per domain inside `playlists/` and run:
 ```bash
 python run_pipeline.py
 ```
