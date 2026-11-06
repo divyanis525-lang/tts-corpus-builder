@@ -117,7 +117,9 @@ def pack_sentences(sentences: list[str], lo_w: int, hi_w: int, bins: list) -> li
                 clips[-1] += " " + " ".join(buffer)
             # else drop it (too short for a standalone clip)
 
-    return clips
+    # Strict guarantee: only return clips strictly inside [lo_w, hi_w]
+    valid_clips = [c for c in clips if lo_w <= len(c.split()) <= hi_w]
+    return valid_clips
 
 
 # ─── Main Runner ─────────────────────────────────────────────────────────────

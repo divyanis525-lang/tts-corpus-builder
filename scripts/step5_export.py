@@ -71,6 +71,30 @@ def run(domain: str | None = None):
         print(f"  ✗ No records found{' for domain: ' + domain if domain else ''}.")
         return
 
+    # ── Strict Duration Enforcement (10s to 60s guarantee) ──────────────────
+    lo_w: int = cfg.get("clip_min_words", 22)   # 22 words / 2.2 wps = 10.0 sec
+    hi_w: int = cfg.get("clip_max_words", 120)  # 120 words / 2.2 wps = 54.5 sec (safety cap under 60s)
+
+    filtered_records = []
+    dropped_short = 0
+    dropped_long = 0
+    for r in records:
+        wc = r.get("word_count", len(r["text"].split()))
+        if wc < lo_w:
+            dropped_short += 1
+        elif wc > hi_w:
+            dropped_long += 1
+        else:
+            filtered_records.append(r)
+
+    if dropped_short or dropped_long:
+        print(f"  ℹ Strict Duration Guard: pruned {dropped_short} clips < 10s and {dropped_long} clips > 60s.")
+
+    records = filtered_records
+    if not records:
+        print("  ✗ No valid records remain after strict 10–60s filtering.")
+        return
+
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     gazetteer_entities = load_all_gazetteer_entities()
 
