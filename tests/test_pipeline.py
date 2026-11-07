@@ -308,6 +308,21 @@ class TestTTSCorpusBuilder(unittest.TestCase):
         self.assertNotIn("धन्यवाद", cleaned[-1])
         print("  ✓ Intro & Outro Stripping: Pass (greetings and sign-offs successfully removed)")
 
+    def test_09_devanagari_script_enforcement(self):
+        """Test that only Devanagari script is accepted and English text is rejected."""
+        from utils.text_utils import is_devanagari_text, devanagari_ratio
+
+        hindi_text = "सोचो एक ऐसी जर्नी जो शुरू तो होती है घने जंगलों से और मैग्निफिसेंट वाटरफॉल से"
+        english_text = "Then there is a particular King Akbar and this Mughal Empire could reinstate him"
+        mixed_text = "Dense book and approximately at least Otherwise, 300 pages"
+
+        self.assertTrue(is_devanagari_text(hindi_text))
+        self.assertFalse(is_devanagari_text(english_text))
+        self.assertFalse(is_devanagari_text(mixed_text))
+        self.assertGreater(devanagari_ratio(hindi_text), 0.8)
+        self.assertEqual(devanagari_ratio(english_text), 0.0)
+        print("  ✓ Devanagari Script Enforcement: Pass (pure Devanagari accepted, English rejected)")
+
 
 if __name__ == "__main__":
     unittest.main()

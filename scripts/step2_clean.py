@@ -14,6 +14,7 @@ from pathlib import Path
 from tqdm import tqdm
 
 from utils.config_loader import load_config
+from utils.text_utils import is_devanagari_text
 
 ROOT = Path(__file__).parent.parent
 TRANSCRIPTS_DIR = ROOT / "transcripts"
@@ -57,8 +58,14 @@ def clean_transcript(raw_text: str) -> str:
     for line in lines:
         line = line.strip()
 
+        # Skip VTT headers and styling cues
+        if line.startswith("WEBVTT") or line.startswith("Kind:") or line.startswith("Language:"):
+            continue
+
         # Remove VTT/SRT timestamps: 00:14, 1:23:45, 00:01:23.456 --> 00:01:26.789
         line = re.sub(r"\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:\s*-->\s*\S+)?", "", line)
+        # Remove VTT alignment parameters: align:start position:0%
+        line = re.sub(r"align:\S+|position:\S+", "", line)
         # Remove audio / caption tags: [Music], [संगीत], (Applause), <c> etc.
         line = re.sub(r"\[.*?\]|\(.*?\)|<[^>]+>", "", line)
         # Collapse whitespace
@@ -181,12 +188,22 @@ def run(domain: str | None = None):
 
         print(f"\n  Cleaning domain: {dom}  ({len(raw_files)} files)")
 
+        target = cfg.get("language", "hi").split("-")[0]
         for raw_file in tqdm(raw_files, desc=f"    {dom}", unit="file"):
             out_path = dom_dir / f"{raw_file.stem}_clean.txt"
-            if out_path.exists():
+            raw_text = raw_file.read_text(encoding="utf-8")
+
+            # If targeting Hindi, skip any legacy raw files that are in English
+            if target == "hi" and not is_devanagari_text(raw_text):
                 continue
 
-            raw_text = raw_file.read_text(encoding="utf-8")
+            if out_path.exists():
+                existing = out_path.read_text(encoding="utf-8", errors="ignore")
+                if target == "hi" and not is_devanagari_text(existing):
+                    pass  # Old file was in English, re-clean!
+                else:
+                    continue
+
             cleaned = clean_transcript(raw_text)
 
             if punct_mode == "regex":

@@ -22,6 +22,7 @@ if hasattr(sys.stdout, "reconfigure"):
         pass
 
 from utils.config_loader import load_config
+from utils.text_utils import is_devanagari_text
 
 ROOT = Path(__file__).parent.parent
 TRANSCRIPTS_DIR = ROOT / "transcripts"
@@ -248,6 +249,9 @@ def run(domain: str | None = None):
         for cfile in tqdm(clean_files, desc=f"    {dom}", unit="file"):
             video_id = cfile.stem.replace("_clean", "")
             text = cfile.read_text(encoding="utf-8")
+            target = cfg.get("language", "hi").split("-")[0]
+            if target == "hi" and not is_devanagari_text(text):
+                continue
 
             # Load video metadata if available
             meta_file = dom_dir / f"{video_id}.meta.json"

@@ -21,6 +21,7 @@ if hasattr(sys.stdout, "reconfigure"):
         pass
 
 from utils.config_loader import load_config
+from utils.text_utils import is_devanagari_text
 
 ROOT = Path(__file__).parent.parent
 PLAYLISTS_DIR = ROOT / "playlists"
@@ -73,18 +74,34 @@ def get_playlist_entries(playlist_url: str) -> list[dict]:
 
 
 def fetch_transcript_api(video_id: str, language: str, trim_intro_sec: float = 0.0, trim_outro_sec: float = 0.0) -> str | None:
-    """Try youtube-transcript-api first, supporting both v1.x and legacy versions with intro/outro trimming."""
+    """Try youtube-transcript-api first, requesting Devanagari Hindi or translating to hi."""
     try:
         from youtube_transcript_api import YouTubeTranscriptApi
-        lang_prefs = [language, "hi", "en", "en-IN"] if language not in ["hi", "en"] else [language, "en", "en-IN"]
+        target = language.split("-")[0] if language else "hi"
+        lang_prefs = [target, "hi", "hi-Latn"] if target == "hi" else [target]
 
-        # Support new v1.x instance API and legacy static method
+        ytt = YouTubeTranscriptApi()
         raw_items = None
+
+        # 1. Direct fetch with prioritized language list
         try:
-            ytt = YouTubeTranscriptApi()
             raw_items = ytt.fetch(video_id, languages=lang_prefs)
-        except AttributeError:
-            raw_items = YouTubeTranscriptApi.get_transcript(video_id, languages=lang_prefs)
+        except Exception:
+            # 2. Try listing all transcripts to find a Hindi track or translate to Hindi
+            try:
+                tl = ytt.list(video_id)
+                for t in tl:
+                    if t.language_code == target or t.language_code.startswith("hi"):
+                        raw_items = t.fetch()
+                        break
+                else:
+                    if target == "hi":
+                        for t in tl:
+                            if t.is_translatable:
+                                raw_items = t.translate("hi").fetch()
+                                break
+            except Exception:
+                raw_items = None
 
         if not raw_items:
             return None
@@ -109,21 +126,36 @@ def fetch_transcript_api(video_id: str, language: str, trim_intro_sec: float = 0
             outro_cutoff = total_duration - trim_outro_sec
             filtered = [t for s, _, t in snippets if intro_cutoff <= s <= outro_cutoff]
             if filtered:
-                return " ".join(filtered)
+                result_text = " ".join(filtered)
+            else:
+                result_text = " ".join([t for _, _, t in snippets])
+        else:
+            result_text = " ".join([t for _, _, t in snippets])
 
-        return " ".join([t for _, _, t in snippets])
-    except Exception as e:
+        # Validate script: if target is Hindi, ensure it's in Devanagari script
+        if target == "hi" and not is_devanagari_text(result_text):
+            return None
+
+        return result_text
+    except Exception:
         return None
 
 
-def fetch_transcript_ytdlp(video_id: str, trim_intro_sec: float = 0.0, trim_outro_sec: float = 0.0) -> str | None:
-    """Fallback: use yt-dlp to download subtitle/auto-caption as .vtt and parse it."""
+def fetch_transcript_ytdlp(video_id: str, language: str = "hi", trim_intro_sec: float = 0.0, trim_outro_sec: float = 0.0) -> str | None:
+    """Fallback: use yt-dlp to download subtitle/auto-caption as .vtt prioritizing Hindi Devanagari."""
     import subprocess, tempfile, re as re2
+
+    target = language.split("-")[0] if language else "hi"
+    if target == "hi":
+        sub_langs = "hi,hi-orig,hi-Latn,hi-*,hi.*"
+    else:
+        sub_langs = f"{target},{target}-*,{target}.*"
 
     with tempfile.TemporaryDirectory() as tmpdir:
         url = f"https://www.youtube.com/watch?v={video_id}"
         result = subprocess.run(
             ["yt-dlp", "--write-sub", "--write-auto-sub",
+             "--sub-langs", sub_langs,
              "--skip-download", "--sub-format", "vtt",
              "-o", os.path.join(tmpdir, "%(id)s.%(ext)s"), url],
             capture_output=True, text=True, encoding="utf-8"
@@ -131,7 +163,28 @@ def fetch_transcript_ytdlp(video_id: str, trim_intro_sec: float = 0.0, trim_outr
         vtt_files = list(Path(tmpdir).glob("*.vtt"))
         if not vtt_files:
             return None
-        raw = vtt_files[0].read_text(encoding="utf-8")
+
+        # Prioritize clean non-orig vtt (e.g., .hi.vtt over .hi-orig.vtt)
+        # Because .hi.vtt has clean sentence-level cues without word karaoke tags
+        selected_file = None
+        for vf in vtt_files:
+            if vf.name == f"{video_id}.{target}.vtt" or vf.name.endswith(f".{target}.vtt"):
+                selected_file = vf
+                break
+        if not selected_file:
+            for vf in vtt_files:
+                if target in vf.name and "orig" not in vf.name:
+                    selected_file = vf
+                    break
+        if not selected_file:
+            for vf in vtt_files:
+                if target in vf.name:
+                    selected_file = vf
+                    break
+        if not selected_file:
+            selected_file = vtt_files[0]
+
+        raw = selected_file.read_text(encoding="utf-8")
         lines = raw.splitlines()
 
         # Parse cues with timestamps: 00:01:23.456 --> 00:01:26.789
@@ -141,7 +194,7 @@ def fetch_transcript_ytdlp(video_id: str, trim_intro_sec: float = 0.0, trim_outr
 
         for line in lines:
             line = line.strip()
-            if not line or line.startswith("WEBVTT"):
+            if not line or line.startswith("WEBVTT") or line.startswith("Kind:") or line.startswith("Language:"):
                 continue
             m = cue_time_pattern.search(line)
             if m:
@@ -160,24 +213,26 @@ def fetch_transcript_ytdlp(video_id: str, trim_intro_sec: float = 0.0, trim_outr
             intro_cutoff = trim_intro_sec
             outro_cutoff = total_duration - trim_outro_sec
             text_lines = [c[1] for c in parsed_cues if intro_cutoff <= c[0] <= outro_cutoff]
-            if text_lines:
-                # Deduplicate consecutive lines
-                deduped = []
-                prev = ""
-                for tl in text_lines:
-                    if tl != prev:
-                        deduped.append(tl)
-                        prev = tl
-                return " ".join(deduped)
+            if not text_lines:
+                text_lines = [c[1] for c in parsed_cues]
+        else:
+            text_lines = [c[1] for c in parsed_cues]
 
-        # Fallback to all lines
+        # Deduplicate consecutive lines
         deduped = []
         prev = ""
-        for _, tl in parsed_cues:
+        for tl in text_lines:
             if tl != prev:
                 deduped.append(tl)
                 prev = tl
-        return " ".join(deduped)
+        
+        result_text = " ".join(deduped)
+
+        # Validate script: if target is Hindi, ensure it's in Devanagari script
+        if target == "hi" and not is_devanagari_text(result_text):
+            return None
+
+        return result_text
 
 
 def fetch_video_meta(video_id: str) -> dict:
@@ -258,19 +313,31 @@ def run(domain: str | None = None):
                 meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
 
             if txt_path.exists():
-                success += 1
-                continue
+                existing_text = txt_path.read_text(encoding="utf-8", errors="ignore")
+                target = language.split("-")[0] if language else "hi"
+                if target == "hi" and not is_devanagari_text(existing_text):
+                    pass  # Old file was in English, re-download in Devanagari!
+                else:
+                    success += 1
+                    continue
 
             transcript = fetch_transcript_api(vid_id, language, trim_intro_sec=trim_intro, trim_outro_sec=trim_outro)
             if not transcript:
-                transcript = fetch_transcript_ytdlp(vid_id, trim_intro_sec=trim_intro, trim_outro_sec=trim_outro)
+                transcript = fetch_transcript_ytdlp(vid_id, language=language, trim_intro_sec=trim_intro, trim_outro_sec=trim_outro)
 
             if transcript:
                 txt_path.write_text(transcript, encoding="utf-8")
+                # Remove obsolete cleaned transcript if any so Step 2 regenerates cleanly
+                clean_path = out_dir / f"{vid_id}_clean.txt"
+                if clean_path.exists():
+                    try:
+                        clean_path.unlink()
+                    except Exception:
+                        pass
                 success += 1
             else:
                 title_preview = entry.get("title", "")[:50]
-                print(f"\n    [X] No transcript for {vid_id} ({title_preview}) - skipped")
+                print(f"\n    [X] No Devanagari Hindi transcript found for {vid_id} ({title_preview}) - skipped")
 
         print(f"  [OK] {dom}: {success}/{len(unique_entries)} transcripts saved")
 
