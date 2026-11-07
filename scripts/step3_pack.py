@@ -87,6 +87,53 @@ def split_sentences(text: str, min_words: int, max_words: int) -> list[str]:
     return punctuated
 
 
+# ─── Intro & Outro Stripping ──────────────────────────────────────────────────
+
+INTRO_PATTERNS = [
+    r"(?i)^(नमस्कार|नमस्ते|हेलो|हाय|हे)\b",
+    r"स्वागत है आपका",
+    r"आज के इस (वीडियो|एपिसोड|सेशन) में",
+    r"(?i)^(welcome|welcome back|hello everyone|hey guys|hi guys)",
+    r"(?i)in this video (we will|we are going to|today we)",
+    r"(?i)(chaliye|chalo) shuru karte hain",
+    r"चैनल (पर|में) आपका स्वागत",
+    r"आज हम बात करेंगे",
+]
+
+OUTRO_PATTERNS = [
+    r"(वीडियो देखने के लिए|हमारे साथ जुड़ने के लिए)?\s*(बहुत-बहुत)?\s*(धन्यवाद|शुक्रिया)\b",
+    r"मिलते हैं (अगले|अगली) (वीडियो|एपिसोड|भाग|क्लास) में",
+    r"तब तक के लिए (अलविदा|जय हिंद|वंदे मातरम|अपना ख्याल रखें)",
+    r"(?i)(thanks for watching|see you in the next video|take care|bye bye)",
+    r"(लाइक|शेयर|सब्सक्राइब)\s*(करें|कीजिए|करना न भूलें)",
+    r"कमेंट (करके|बॉक्स में|सेक्शन में)\s*(जरूर)?\s*बताएं",
+    r"(?i)(don't forget to like|subscribe to my channel)",
+    r"अगली वीडियो में मिलते हैं",
+]
+
+def strip_intro_outro_sentences(sentences: list[str], strip_intro: bool = True, strip_outro: bool = True) -> list[str]:
+    """Strips leading intro greetings and trailing outro sign-offs from a video's sentence stream."""
+    if len(sentences) <= 2:
+        return sentences
+
+    cleaned = list(sentences)
+    if strip_intro:
+        for _ in range(min(2, len(cleaned) - 1)):
+            if any(re.search(p, cleaned[0]) for p in INTRO_PATTERNS):
+                cleaned.pop(0)
+            else:
+                break
+
+    if strip_outro:
+        for _ in range(min(2, len(cleaned) - 1)):
+            if any(re.search(p, cleaned[-1]) for p in OUTRO_PATTERNS):
+                cleaned.pop(-1)
+            else:
+                break
+
+    return cleaned if cleaned else sentences
+
+
 # ─── Clip packer ─────────────────────────────────────────────────────────────
 
 def pick_target_words(bins: list) -> int:
@@ -216,6 +263,14 @@ def run(domain: str | None = None):
             url = meta.get("url", f"https://www.youtube.com/watch?v={video_id}")
 
             sentences = split_sentences(text, sent_min, sent_max)
+            # Strip video-level intro greetings and outro sign-offs
+            if cfg.get("strip_intro_phrases", True) or cfg.get("strip_outro_phrases", True):
+                sentences = strip_intro_outro_sentences(
+                    sentences,
+                    strip_intro=cfg.get("strip_intro_phrases", True),
+                    strip_outro=cfg.get("strip_outro_phrases", True),
+                )
+
             # Cross-video deduplication
             deduped = []
             for s in sentences:

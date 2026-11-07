@@ -72,18 +72,34 @@ def get_playlist_entries(playlist_url: str) -> list[dict]:
     return entries
 
 
-def fetch_transcript_api(video_id: str, language: str) -> str | None:
-    """Try youtube-transcript-api first (faster, no yt-dlp needed for transcript)."""
+def fetch_transcript_api(video_id: str, language: str, trim_intro_sec: float = 0.0, trim_outro_sec: float = 0.0) -> str | None:
+    """Try youtube-transcript-api first, optionally trimming intro and outro by timestamps."""
     try:
         from youtube_transcript_api import YouTubeTranscriptApi
         lang_prefs = [language, "hi", "en"] if language not in ["hi", "en"] else [language, "en"]
         transcript = YouTubeTranscriptApi.get_transcript(video_id, languages=lang_prefs)
+        if not transcript:
+            return None
+
+        total_duration = max(t.get("start", 0) + t.get("duration", 0) for t in transcript)
+
+        # Only trim timestamps if video is sufficiently long (e.g. longer than intro + outro + 30s)
+        if total_duration > (trim_intro_sec + trim_outro_sec + 30):
+            intro_cutoff = trim_intro_sec
+            outro_cutoff = total_duration - trim_outro_sec
+            filtered = [
+                t["text"] for t in transcript
+                if t.get("start", 0) >= intro_cutoff and t.get("start", 0) <= outro_cutoff
+            ]
+            if filtered:
+                return " ".join(filtered)
+
         return " ".join([t["text"] for t in transcript])
     except Exception:
         return None
 
 
-def fetch_transcript_ytdlp(video_id: str) -> str | None:
+def fetch_transcript_ytdlp(video_id: str, trim_intro_sec: float = 0.0, trim_outro_sec: float = 0.0) -> str | None:
     """Fallback: use yt-dlp to download subtitle/auto-caption as .vtt and parse it."""
     import subprocess, tempfile, re as re2
 
@@ -100,17 +116,51 @@ def fetch_transcript_ytdlp(video_id: str) -> str | None:
             return None
         raw = vtt_files[0].read_text(encoding="utf-8")
         lines = raw.splitlines()
-        text_lines = []
-        prev = ""
+
+        # Parse cues with timestamps: 00:01:23.456 --> 00:01:26.789
+        cue_time_pattern = re2.compile(r"(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?\s*-->\s*(\d{2}):(\d{2}):(\d{2})")
+        parsed_cues = []
+        current_start_sec = 0.0
+
         for line in lines:
             line = line.strip()
-            if not line or line.startswith("WEBVTT") or re2.match(r"^\d{2}:\d{2}", line):
+            if not line or line.startswith("WEBVTT"):
                 continue
-            line = re2.sub(r"<[^>]+>", "", line)
-            if line and line != prev:
-                text_lines.append(line)
-                prev = line
-        return " ".join(text_lines)
+            m = cue_time_pattern.search(line)
+            if m:
+                h, mi, s = int(m.group(1)), int(m.group(2)), int(m.group(3))
+                current_start_sec = h * 3600 + mi * 60 + s
+                continue
+            clean_line = re2.sub(r"<[^>]+>", "", line).strip()
+            if clean_line:
+                parsed_cues.append((current_start_sec, clean_line))
+
+        if not parsed_cues:
+            return None
+
+        total_duration = max(c[0] for c in parsed_cues)
+        if total_duration > (trim_intro_sec + trim_outro_sec + 30):
+            intro_cutoff = trim_intro_sec
+            outro_cutoff = total_duration - trim_outro_sec
+            text_lines = [c[1] for c in parsed_cues if intro_cutoff <= c[0] <= outro_cutoff]
+            if text_lines:
+                # Deduplicate consecutive lines
+                deduped = []
+                prev = ""
+                for tl in text_lines:
+                    if tl != prev:
+                        deduped.append(tl)
+                        prev = tl
+                return " ".join(deduped)
+
+        # Fallback to all lines
+        deduped = []
+        prev = ""
+        for _, tl in parsed_cues:
+            if tl != prev:
+                deduped.append(tl)
+                prev = tl
+        return " ".join(deduped)
 
 
 def fetch_video_meta(video_id: str) -> dict:
@@ -135,6 +185,9 @@ def run(domain: str | None = None):
     if not playlist_files:
         print("  [X] No playlist files found in playlists/. Create <domain>.txt files with YouTube playlist URLs.")
         return
+
+    trim_intro = float(cfg.get("trim_intro_sec", 15.0))
+    trim_outro = float(cfg.get("trim_outro_sec", 20.0))
 
     for pfile in playlist_files:
         dom = pfile.stem
@@ -191,9 +244,9 @@ def run(domain: str | None = None):
                 success += 1
                 continue
 
-            transcript = fetch_transcript_api(vid_id, language)
+            transcript = fetch_transcript_api(vid_id, language, trim_intro_sec=trim_intro, trim_outro_sec=trim_outro)
             if not transcript:
-                transcript = fetch_transcript_ytdlp(vid_id)
+                transcript = fetch_transcript_ytdlp(vid_id, trim_intro_sec=trim_intro, trim_outro_sec=trim_outro)
 
             if transcript:
                 txt_path.write_text(transcript, encoding="utf-8")

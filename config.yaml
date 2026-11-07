@@ -15,6 +15,13 @@ clip_max_words: 120         # ~55 seconds ceiling (safety margin)
 sentence_min_words: 4
 sentence_max_words: 50
 
+# Intro & Outro trimming
+# Automatically strips video intros, greetings, and trailing outros/sign-offs
+trim_intro_sec: 15          # Drop first N seconds of video transcript (timestamps)
+trim_outro_sec: 20          # Drop last N seconds of video transcript (timestamps)
+strip_intro_phrases: true   # Remove leading greeting sentences ("नमस्कार दोस्तों, स्वागत है आपका...")
+strip_outro_phrases: true   # Remove trailing sign-off sentences ("मिलते हैं अगली वीडियो में, धन्यवाद...")
+
 # Target clip duration distribution
 # (min_words, max_words, probability)
 clip_bins:

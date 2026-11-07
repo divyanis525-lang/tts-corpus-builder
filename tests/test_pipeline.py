@@ -290,6 +290,24 @@ class TestTTSCorpusBuilder(unittest.TestCase):
         est_hours = round(total_words / (2.2 * 3600), 2)
         print(f"  ✓ Mixed Durations Test: {len(all_packed_clips)} clips generated across 2hr, 5min, and 1min videos. All clips strictly 10–60s ({est_hours} hrs total)")
 
+    def test_08_strip_intro_and_outro(self):
+        """Test that video intro greetings and outro sign-offs are stripped from corpus."""
+        from scripts.step3_pack import strip_intro_outro_sentences
+
+        test_sentences = [
+            "नमस्कार दोस्तों स्वागत है आपका हमारे चैनल पर आज हम इस विषय पर चर्चा करेंगे।",
+            "भारतीय रिजर्व बैंक ने अपनी मौद्रिक नीति में रेपो दर को स्थिर रखने का निर्णय लिया है।",
+            "मुद्रास्फीति को नियंत्रित रखने के उद्देश्य से वित्तीय बाजार में यह कदम उठाया गया है।",
+            "अर्थव्यवस्था के विभिन्न क्षेत्रों में निवेश को गति मिलने की पूरी संभावना है।",
+            "अगर आपको यह वीडियो पसंद आई तो लाइक करें और मिलते हैं अगली वीडियो में धन्यवाद।"
+        ]
+
+        cleaned = strip_intro_outro_sentences(test_sentences, strip_intro=True, strip_outro=True)
+        self.assertEqual(len(cleaned), 3)
+        self.assertNotIn("नमस्कार दोस्तों", cleaned[0])
+        self.assertNotIn("धन्यवाद", cleaned[-1])
+        print("  ✓ Intro & Outro Stripping: Pass (greetings and sign-offs successfully removed)")
+
 
 if __name__ == "__main__":
     unittest.main()
