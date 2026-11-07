@@ -188,15 +188,25 @@ def run(domain: str | None = None):
                 f.write(json.dumps(row_copy, ensure_ascii=False) + "\n")
         print(f"  [OK] final_corpus.jsonl saved         -> {jsonl_path}")
 
-    # ── 4. Export LJSpeech CSV ──────────────────────────────────────────────
+    # ── 4. Export LJSpeech CSV (with UTF-8 BOM for Excel compatibility) ────
     if export_csv:
         csv_path = OUTPUT_DIR / "metadata.csv"
-        with open(csv_path, "w", encoding="utf-8", newline="") as f:
+        with open(csv_path, "w", encoding="utf-8-sig", newline="") as f:
             # LJSpeech format: id|original_text|normalized_text (no header)
             writer = csv.writer(f, delimiter="|", quoting=csv.QUOTE_NONE, escapechar="\\")
             for r in records:
                 writer.writerow([r["id"], r["text"], r["text"]])
         print(f"  [OK] LJSpeech metadata.csv saved      -> {csv_path}")
+
+        # ── 5. Export Excel-friendly Spreadsheet CSV ────────────────────────
+        sheet_path = OUTPUT_DIR / "corpus_spreadsheet.csv"
+        with open(sheet_path, "w", encoding="utf-8-sig", newline="") as f:
+            fieldnames = ["id", "domain", "est_duration_sec", "word_count", "text", "channel", "title", "url"]
+            writer = csv.DictWriter(f, fieldnames=fieldnames, extrasaction="ignore")
+            writer.writeheader()
+            for r in records:
+                writer.writerow(r)
+        print(f"  [OK] Excel spreadsheet CSV saved      -> {sheet_path}")
 
     # ── Summary Statistics ──────────────────────────────────────────────────
     total_words = sum(r["word_count"] for r in records)
