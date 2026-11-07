@@ -24,6 +24,7 @@ if hasattr(sys.stdout, "reconfigure"):
         pass
 
 from utils.config_loader import load_config
+from utils.normalizer import normalize_to_ps_devanagari
 
 ROOT = Path(__file__).parent.parent
 OUTPUT_DIR = ROOT / "output"
@@ -78,7 +79,14 @@ def run(domain: str | None = None):
         print(f"  [X] No records found{' for domain: ' + domain if domain else ''}.")
         return
 
-    # ── Strict Duration Enforcement (10s to 60s guarantee) ──────────────────
+    # ── 1. Normalize to 100% Devanagari PS Compliance (0 digits, 0 Latin) ───
+    for r in records:
+        norm_text = normalize_to_ps_devanagari(r["text"])
+        r["text"] = norm_text
+        r["word_count"] = len(norm_text.split())
+        r["est_duration_sec"] = round(len(norm_text.split()) / wps, 1)
+
+    # ── 2. Strict Duration Enforcement (10s to 60s guarantee) ───────────────
     lo_w: int = cfg.get("clip_min_words", 22)   # 22 words / 2.2 wps = 10.0 sec
     hi_w: int = cfg.get("clip_max_words", 120)  # 120 words / 2.2 wps = 54.5 sec (safety cap under 60s)
 
@@ -86,7 +94,7 @@ def run(domain: str | None = None):
     dropped_short = 0
     dropped_long = 0
     for r in records:
-        wc = r.get("word_count", len(r["text"].split()))
+        wc = r["word_count"]
         if wc < lo_w:
             dropped_short += 1
         elif wc > hi_w:
