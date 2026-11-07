@@ -73,29 +73,46 @@ def get_playlist_entries(playlist_url: str) -> list[dict]:
 
 
 def fetch_transcript_api(video_id: str, language: str, trim_intro_sec: float = 0.0, trim_outro_sec: float = 0.0) -> str | None:
-    """Try youtube-transcript-api first, optionally trimming intro and outro by timestamps."""
+    """Try youtube-transcript-api first, supporting both v1.x and legacy versions with intro/outro trimming."""
     try:
         from youtube_transcript_api import YouTubeTranscriptApi
-        lang_prefs = [language, "hi", "en"] if language not in ["hi", "en"] else [language, "en"]
-        transcript = YouTubeTranscriptApi.get_transcript(video_id, languages=lang_prefs)
-        if not transcript:
+        lang_prefs = [language, "hi", "en", "en-IN"] if language not in ["hi", "en"] else [language, "en", "en-IN"]
+
+        # Support new v1.x instance API and legacy static method
+        raw_items = None
+        try:
+            ytt = YouTubeTranscriptApi()
+            raw_items = ytt.fetch(video_id, languages=lang_prefs)
+        except AttributeError:
+            raw_items = YouTubeTranscriptApi.get_transcript(video_id, languages=lang_prefs)
+
+        if not raw_items:
             return None
 
-        total_duration = max(t.get("start", 0) + t.get("duration", 0) for t in transcript)
+        # Normalize items into list of (start, duration, text)
+        snippets = []
+        for item in raw_items:
+            t = getattr(item, "text", None) or (item.get("text") if isinstance(item, dict) else str(item))
+            s = getattr(item, "start", 0.0) if hasattr(item, "start") else (item.get("start", 0.0) if isinstance(item, dict) else 0.0)
+            d = getattr(item, "duration", 0.0) if hasattr(item, "duration") else (item.get("duration", 0.0) if isinstance(item, dict) else 0.0)
+            if t:
+                snippets.append((float(s), float(d), str(t)))
 
-        # Only trim timestamps if video is sufficiently long (e.g. longer than intro + outro + 30s)
+        if not snippets:
+            return None
+
+        total_duration = max(s + d for s, d, _ in snippets)
+
+        # Only trim timestamps if video is sufficiently long (longer than intro + outro + 30s)
         if total_duration > (trim_intro_sec + trim_outro_sec + 30):
             intro_cutoff = trim_intro_sec
             outro_cutoff = total_duration - trim_outro_sec
-            filtered = [
-                t["text"] for t in transcript
-                if t.get("start", 0) >= intro_cutoff and t.get("start", 0) <= outro_cutoff
-            ]
+            filtered = [t for s, _, t in snippets if intro_cutoff <= s <= outro_cutoff]
             if filtered:
                 return " ".join(filtered)
 
-        return " ".join([t["text"] for t in transcript])
-    except Exception:
+        return " ".join([t for _, _, t in snippets])
+    except Exception as e:
         return None
 
 

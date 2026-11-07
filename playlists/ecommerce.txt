@@ -1,6 +1,2 @@
-﻿# ecommerce Domain Playlists
-# Add one YouTube playlist URL per line
-# Lines starting with # are ignored
-
-# Example:
-# https://www.youtube.com/playlist?list=PLxxxxxxxxxxxxxxxxxxxx
+# Ecommerce Domain Playlists
+https://youtube.com/playlist?list=PLR89shyt3gFk&si=s16rudp9gcCQooJo
