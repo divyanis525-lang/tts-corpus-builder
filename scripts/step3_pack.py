@@ -11,8 +11,15 @@ Writes : output/packed_clips.jsonl  (intermediate; used by steps 4 & 5)
 import re
 import json
 import random
+import sys
 from pathlib import Path
 from tqdm import tqdm
+
+if hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 from utils.config_loader import load_config
 
@@ -206,7 +213,7 @@ def run(domain: str | None = None):
                 dom_clips += 1
 
         total_hours = sum(r["est_duration_sec"] for r in new_rows if r["domain"] == dom) / 3600
-        print(f"  ✓ {dom}: {dom_clips} clips  (~{total_hours:.2f} hrs estimated)")
+        print(f"  [OK] {dom}: {dom_clips} clips  (~{total_hours:.2f} hrs estimated)")
 
     all_rows = existing_rows + new_rows
     random.shuffle(all_rows)
@@ -216,7 +223,7 @@ def run(domain: str | None = None):
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     total_hrs = sum(r["est_duration_sec"] for r in all_rows) / 3600
-    print(f"\n  ── Packed corpus saved → {out_path}")
+    print(f"\n  -- Packed corpus saved -> {out_path}")
     print(f"     Total clips : {len(all_rows)}")
     print(f"     Total hours : {total_hrs:.1f} hrs (estimated at {wps} w/s)")
 

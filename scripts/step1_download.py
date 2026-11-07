@@ -10,8 +10,15 @@ or yt-dlp as fallback, and saves each video as:
 
 import os
 import json
+import sys
 from pathlib import Path
 from tqdm import tqdm
+
+if hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 from utils.config_loader import load_config
 
@@ -32,17 +39,17 @@ def get_playlist_entries(playlist_url: str) -> list[dict]:
             capture_output=True, text=True, encoding="utf-8"
         )
     except FileNotFoundError:
-        print(f"    ✗ yt-dlp executable not found. Please install: pip install yt-dlp")
+        print(f"    [X] yt-dlp executable not found. Please install: pip install yt-dlp")
         return []
 
     if result.returncode != 0:
-        print(f"    ✗ yt-dlp failed for {playlist_url}: {result.stderr[:200]}")
+        print(f"    [X] yt-dlp failed for {playlist_url}: {result.stderr[:200]}")
         return []
 
     try:
         data = json.loads(result.stdout)
     except json.JSONDecodeError:
-        print(f"    ✗ Failed to parse yt-dlp output for {playlist_url}")
+        print(f"    [X] Failed to parse yt-dlp output for {playlist_url}")
         return []
 
     entries = []
@@ -126,7 +133,7 @@ def run(domain: str | None = None):
     playlist_files = [PLAYLISTS_DIR / f"{domain}.txt"] if domain else sorted(PLAYLISTS_DIR.glob("*.txt"))
 
     if not playlist_files:
-        print("  âœ— No playlist files found in playlists/. Create <domain>.txt files with YouTube playlist URLs.")
+        print("  [X] No playlist files found in playlists/. Create <domain>.txt files with YouTube playlist URLs.")
         return
 
     for pfile in playlist_files:
@@ -193,9 +200,9 @@ def run(domain: str | None = None):
                 success += 1
             else:
                 title_preview = entry.get("title", "")[:50]
-                print(f"\n    ✗ No transcript for {vid_id} ({title_preview}) — skipped")
+                print(f"\n    [X] No transcript for {vid_id} ({title_preview}) - skipped")
 
-        print(f"  ✓ {dom}: {success}/{len(unique_entries)} transcripts saved")
+        print(f"  [OK] {dom}: {success}/{len(unique_entries)} transcripts saved")
 
 
 if __name__ == "__main__":

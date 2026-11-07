@@ -13,8 +13,15 @@ Writes: output/audit_report.json
 """
 
 import json
+import sys
 from pathlib import Path
 from collections import defaultdict
+
+if hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 from utils.config_loader import load_config
 
@@ -40,7 +47,7 @@ def run(domain: str | None = None):
     low_freq: int = cfg.get("low_freq_threshold", 3)
 
     if not PACKED_CLIPS_PATH.exists():
-        print("  ✗ packed_clips.jsonl not found. Run step 3 first.")
+        print("  [X] packed_clips.jsonl not found. Run step 3 first.")
         return
 
     # Load corpus
@@ -58,7 +65,7 @@ def run(domain: str | None = None):
     # Load gazetteers
     gazetteer_files = sorted(GAZETTEERS_DIR.glob("*.txt"))
     if not gazetteer_files:
-        print("  ✗ No gazetteer files found in gazetteers/. Add brands.txt, places.txt, names.txt")
+        print("  [X] No gazetteer files found in gazetteers/. Add brands.txt, places.txt, names.txt")
         return
 
     report: dict = {
@@ -127,8 +134,8 @@ def run(domain: str | None = None):
     missing_path = OUTPUT_DIR / "missing_entities.txt"
     missing_path.write_text("\n".join(sorted(set(all_missing))), encoding="utf-8")
 
-    print(f"\n  ── Audit report saved → {report_path}")
-    print(f"     Missing entities list → {missing_path}")
+    print(f"\n  -- Audit report saved -> {report_path}")
+    print(f"     Missing entities list -> {missing_path}")
     print(f"     Use missing_entities.txt to find targeted YouTube searches.")
 
 

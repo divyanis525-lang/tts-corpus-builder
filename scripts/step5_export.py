@@ -13,8 +13,15 @@ Step 5: Exports the final, clean corpus in formats compatible with:
 
 import json
 import csv
+import sys
 from pathlib import Path
 from collections import defaultdict
+
+if hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 from utils.config_loader import load_config
 
@@ -56,7 +63,7 @@ def run(domain: str | None = None):
     wps: float = cfg.get("words_per_sec", 2.2)
 
     if not PACKED_PATH.exists():
-        print("  ✗ packed_clips.jsonl not found. Run step 3 first.")
+        print("  [X] packed_clips.jsonl not found. Run step 3 first.")
         return
 
     records: list[dict] = []
@@ -68,7 +75,7 @@ def run(domain: str | None = None):
                     records.append(r)
 
     if not records:
-        print(f"  ✗ No records found{' for domain: ' + domain if domain else ''}.")
+        print(f"  [X] No records found{' for domain: ' + domain if domain else ''}.")
         return
 
     # ── Strict Duration Enforcement (10s to 60s guarantee) ──────────────────
@@ -88,11 +95,11 @@ def run(domain: str | None = None):
             filtered_records.append(r)
 
     if dropped_short or dropped_long:
-        print(f"  ℹ Strict Duration Guard: pruned {dropped_short} clips < 10s and {dropped_long} clips > 60s.")
+        print(f"  [i] Strict Duration Guard: pruned {dropped_short} clips < 10s and {dropped_long} clips > 60s.")
 
     records = filtered_records
     if not records:
-        print("  ✗ No valid records remain after strict 10–60s filtering.")
+        print("  [X] No valid records remain after strict 10–60s filtering.")
         return
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -118,7 +125,7 @@ def run(domain: str | None = None):
                 "est_duration_sec": r.get("est_duration_sec", round(len(text.split()) / wps, 1)),
             }
             f.write(json.dumps(item, ensure_ascii=False) + "\n")
-    print(f"\n  ✓ Mr-Meeseks sentences.jsonl saved → {sentences_path}")
+    print(f"\n  [OK] Mr-Meeseks sentences.jsonl saved -> {sentences_path}")
 
     # ── 2. Export manifest.jsonl (Conforming to Mr-Meeseks src/schema.py) ───
     manifest_path = OUTPUT_DIR / "manifest.jsonl"
@@ -168,7 +175,7 @@ def run(domain: str | None = None):
                 },
             }
             f.write(json.dumps(manifest_rec, ensure_ascii=False) + "\n")
-    print(f"  ✓ Mr-Meeseks manifest.jsonl saved  → {manifest_path}")
+    print(f"  [OK] Mr-Meeseks manifest.jsonl saved  -> {manifest_path}")
 
     # ── 3. Export final_corpus.jsonl (General TTS format) ───────────────────
     if export_jsonl:
@@ -179,7 +186,7 @@ def run(domain: str | None = None):
                 if "url" not in row_copy:
                     row_copy["url"] = f"https://www.youtube.com/watch?v={r.get('video_id', '')}"
                 f.write(json.dumps(row_copy, ensure_ascii=False) + "\n")
-        print(f"  ✓ final_corpus.jsonl saved         → {jsonl_path}")
+        print(f"  [OK] final_corpus.jsonl saved         -> {jsonl_path}")
 
     # ── 4. Export LJSpeech CSV ──────────────────────────────────────────────
     if export_csv:
@@ -189,7 +196,7 @@ def run(domain: str | None = None):
             writer = csv.writer(f, delimiter="|", quoting=csv.QUOTE_NONE, escapechar="\\")
             for r in records:
                 writer.writerow([r["id"], r["text"], r["text"]])
-        print(f"  ✓ LJSpeech metadata.csv saved      → {csv_path}")
+        print(f"  [OK] LJSpeech metadata.csv saved      -> {csv_path}")
 
     # ── Summary Statistics ──────────────────────────────────────────────────
     total_words = sum(r["word_count"] for r in records)
@@ -212,9 +219,9 @@ def run(domain: str | None = None):
         domain_hrs[r["domain"]] += r["est_duration_sec"] / 3600
         domain_clips[r["domain"]] += 1
 
-    print("\n" + "═" * 65)
-    print("  📊  FINAL CORPUS SUMMARY (Mr-Meeseks Compatible)")
-    print("═" * 65)
+    print("\n" + "=" * 65)
+    print("  [STATS] FINAL CORPUS SUMMARY (Mr-Meeseks Compatible)")
+    print("=" * 65)
     print(f"  Total clips      : {len(records):,}")
     print(f"  Total words      : {total_words:,}")
     print(f"  Est. total hours : {total_hrs:.1f} hrs (at {wps} w/s)")
@@ -227,10 +234,10 @@ def run(domain: str | None = None):
     print()
     print("  Domain Breakdown:")
     print(f"  {'Domain':<22} {'Clips':>6}  {'Est. Hrs':>8}")
-    print(f"  {'─'*22}  {'─'*6}  {'─'*8}")
+    print(f"  {'-'*22}  {'-'*6}  {'-'*8}")
     for dom in sorted(domain_hrs.keys()):
         print(f"  {dom:<22} {domain_clips[dom]:>6}  {domain_hrs[dom]:>7.2f}h")
-    print("═" * 65)
+    print("=" * 65)
 
     # Quality check against Mr-Meeseks rules
     lo_w: int = cfg.get("clip_min_words", 22)
@@ -240,13 +247,13 @@ def run(domain: str | None = None):
 
     print("\n  Quality Checks (Mr-Meeseks PS Rules):")
     if out_of_range:
-        print(f"  ⚠  {len(out_of_range)} clips outside word range [{lo_w}, {hi_w}]")
+        print(f"  [!] {len(out_of_range)} clips outside word range [{lo_w}, {hi_w}]")
     else:
-        print(f"  ✓ All clips within word range [{lo_w}, {hi_w}] (10-60s)")
+        print(f"  [OK] All clips within word range [{lo_w}, {hi_w}] (10-60s)")
     if no_punct:
-        print(f"  ⚠  {len(no_punct)} clips missing sentence-final punctuation")
+        print(f"  [!] {len(no_punct)} clips missing sentence-final punctuation")
     else:
-        print(f"  ✓ All clips end with sentence-final punctuation (।, ., ?, !)")
+        print(f"  [OK] All clips end with sentence-final punctuation")
     print()
 
 

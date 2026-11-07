@@ -18,8 +18,16 @@ from utils.config_loader import load_config
 ROOT = Path(__file__).parent.parent
 TRANSCRIPTS_DIR = ROOT / "transcripts"
 
+import sys
+if hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 # ─── Boilerplate phrases to strip ───────────────────────────────────────────
 BOILERPLATE_PATTERNS = [
+    # Latin transliterated boilerplate
     r"(?i)like (and|karein|karo) subscribe",
     r"(?i)channel ko subscribe",
     r"(?i)bell icon (dabayein|press karein|daba)",
@@ -29,6 +37,14 @@ BOILERPLATE_PATTERNS = [
     r"(?i)aaj ka topic hai",
     r"(?i)(sponsored by|today.s sponsor)",
     r"(?i)link (in|in the) (description|bio)",
+    # Devanagari boilerplate
+    r"चैनल को सब्सक्राइब\s*(करें|करो|कीजिए)?\s*(और|तथा)?\s*(लाइक\s*(करें|करो|कीजिए)?)?",
+    r"लाइक\s*(करें|करो|कीजिए)?\s*(और|तथा)?\s*सब्सक्राइब\s*(करें|करो|कीजिए)?",
+    r"सब्सक्राइब\s*(करें|करो|कीजिए)?\s*(और|तथा)?\s*लाइक\s*(करें|करो|कीजिए)?",
+    r"बेल आइकन\s*(दबाएं|दबाइए|दबाओ)?",
+    r"कमेंट\s*(करके|सेक्शन में|में)?\s*बताएं",
+    r"शेयर\s*(करें|करो|कीजिए)",
+    r"डिस्क्रिप्शन में लिंक",
 ]
 
 # ─── Core Cleaner ────────────────────────────────────────────────────────────
@@ -181,7 +197,7 @@ def run(domain: str | None = None):
 
             out_path.write_text(cleaned, encoding="utf-8")
 
-        print(f"  ✓ {dom}: cleaned {len(raw_files)} files")
+        print(f"  [OK] {dom}: cleaned {len(raw_files)} files")
 
 
 if __name__ == "__main__":
