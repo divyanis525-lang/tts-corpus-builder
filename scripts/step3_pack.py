@@ -30,12 +30,42 @@ OUTPUT_DIR = ROOT / "output"
 
 # ─── Sentence splitter ───────────────────────────────────────────────────────
 
+def split_long_clause(clause: str, min_words: int, max_words: int) -> list[str]:
+    """Ensures no sentence exceeds max_words, even in 2+ hour long videos with sparse punctuation."""
+    words = clause.split()
+    if len(words) <= max_words:
+        return [clause] if len(words) >= min_words else []
+
+    # 1. Try splitting on commas or Hindi connectives
+    connectives = r"(?<=[,،;])\s+|\s+(?:और|तथा|एवं|लेकिन|किंतु|परंतु|मगर|क्योंकि|इसलिए|ताकि|जिससे|कि|तो|या|अथवा|जब|तब)\s+"
+    sub_parts = re.split(connectives, clause)
+    if len(sub_parts) > 1:
+        res = []
+        for sp in sub_parts:
+            sp = sp.strip()
+            if sp:
+                res.extend(split_long_clause(sp, min_words, max_words))
+        if res:
+            return res
+
+    # 2. Hard safety fallback for continuous speech stream: slice at ~30 words on word boundary
+    res = []
+    chunk_size = 30
+    for i in range(0, len(words), chunk_size):
+        chunk = " ".join(words[i : i + chunk_size]).strip()
+        if len(chunk.split()) >= min_words:
+            res.append(chunk)
+        elif res:
+            res[-1] += " " + chunk
+    return res
+
+
 def split_sentences(text: str, min_words: int, max_words: int) -> list[str]:
     """
-    Splits on Hindi Purna Viram (।), period (.), question mark (?), exclamation (!).
-    Sentences between min_words and max_words are kept as-is.
-    Sentences over max_words are sub-split on commas / conjunctions.
-    Sentences under min_words are dropped.
+    Splits text on Hindi Purna Viram (।), period (.), question mark (?), exclamation (!).
+    Sentences between min_words and max_words are kept.
+    Run-on sentences / long clauses (> max_words) from 1-2 hour videos are safely sub-split.
+    Guarantees that every sentence ends with proper punctuation.
     """
     raw_parts = re.split(r"(?<=[।.?!])\s+", text)
     valid: list[str] = []
@@ -44,20 +74,17 @@ def split_sentences(text: str, min_words: int, max_words: int) -> list[str]:
         part = part.strip()
         if not part:
             continue
-        wc = len(part.split())
+        valid.extend(split_long_clause(part, min_words, max_words))
 
-        if min_words <= wc <= max_words:
-            valid.append(part)
-        elif wc > max_words:
-            # Sub-split on commas or Hindi conjunctions
-            sub_parts = re.split(r"(?<=[,،])\s+| और | लेकिन | क्योंकि | इसलिए | तथा ", part)
-            for sp in sub_parts:
-                sp = sp.strip()
-                if len(sp.split()) >= min_words:
-                    valid.append(sp)
-        # else: too short, drop silently
+    # Guarantee sentence-final punctuation (required by Mr-Meeseks / PS rules)
+    punctuated = []
+    for s in valid:
+        s = s.strip()
+        if s and s[-1] not in {"।", ".", "?", "!"}:
+            s += "।"
+        punctuated.append(s)
 
-    return valid
+    return punctuated
 
 
 # ─── Clip packer ─────────────────────────────────────────────────────────────

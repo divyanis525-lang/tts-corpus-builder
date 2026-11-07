@@ -239,6 +239,57 @@ class TestTTSCorpusBuilder(unittest.TestCase):
 
         print("  ✓ Flask Web App Endpoints: All endpoints returned 200 OK")
 
+    def test_07_mixed_video_durations_long_and_short(self):
+        """Simulate an 8-hour playlist with a 2-hour long video and short videos."""
+        import random
+        from scripts.step3_pack import split_sentences, pack_sentences
+
+        lo_w = self.cfg["clip_min_words"]   # 22 words (~10s)
+        hi_w = self.cfg["clip_max_words"]   # 120 words (~54.5s)
+        bins = [tuple(b) for b in self.cfg["clip_bins"]]
+
+        sample_sentences = [
+            "भारतीय रिजर्व बैंक ने आज मौद्रिक समीक्षा बैठक में ब्याज दरों को स्थिर रखने का निर्णय लिया है।",
+            "अर्थव्यवस्था में निजी निवेश को प्रोत्साहित करने के लिए नए दिशा-निर्देश जारी किए गए हैं।",
+            "उद्योग जगत ने इस नीतिगत निर्णय का स्वागत करते हुए सकारात्मक प्रतिक्रिया दी है।",
+            "शेयर बाजार के प्रमुख सूचकांकों में आज लगातार तीसरे दिन अच्छी बढ़त दर्ज की गई।",
+            "खुदरा मुद्रास्फीति को नियंत्रित रखने के लिए आपूर्ति श्रृंखला में सुधार पर बल दिया जा रहा है।"
+        ]
+
+        # 1. Simulate 2-hour video (~12,000 words)
+        video_2hr_text = " ".join(random.choices(sample_sentences, k=800))
+        # 2. Simulate 5-minute video (~600 words)
+        video_5min_text = " ".join(random.choices(sample_sentences, k=40))
+        # 3. Simulate 1-minute video (~100 words)
+        video_1min_text = " ".join(random.choices(sample_sentences, k=7))
+
+        videos = {
+            "2hr_lecture": video_2hr_text,
+            "5min_explainer": video_5min_text,
+            "1min_short": video_1min_text
+        }
+
+        all_packed_clips = []
+        for vid_name, raw_txt in videos.items():
+            sents = split_sentences(raw_txt, self.cfg["sentence_min_words"], self.cfg["sentence_max_words"])
+            clips = pack_sentences(sents, lo_w, hi_w, bins)
+            self.assertGreater(len(clips), 0, f"Video {vid_name} should produce clips")
+            all_packed_clips.extend([(vid_name, c) for c in clips])
+
+        # Validate duration and word bounds for all clips across all video lengths
+        for vid_name, clip in all_packed_clips:
+            wc = len(clip.split())
+            est_sec = round(wc / 2.2, 1)
+            self.assertGreaterEqual(wc, lo_w, f"[{vid_name}] Clip too short: {wc} words (< {lo_w})")
+            self.assertLessEqual(wc, hi_w, f"[{vid_name}] Clip too long: {wc} words (> {hi_w})")
+            self.assertGreaterEqual(est_sec, 10.0, f"[{vid_name}] Duration under 10s: {est_sec}s")
+            self.assertLessEqual(est_sec, 60.0, f"[{vid_name}] Duration over 60s: {est_sec}s")
+            self.assertIn(clip[-1], {"।", ".", "?", "!"}, f"[{vid_name}] Missing sentence ending")
+
+        total_words = sum(len(c.split()) for _, c in all_packed_clips)
+        est_hours = round(total_words / (2.2 * 3600), 2)
+        print(f"  ✓ Mixed Durations Test: {len(all_packed_clips)} clips generated across 2hr, 5min, and 1min videos. All clips strictly 10–60s ({est_hours} hrs total)")
+
 
 if __name__ == "__main__":
     unittest.main()
