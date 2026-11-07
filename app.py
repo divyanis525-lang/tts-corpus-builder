@@ -24,6 +24,12 @@ from io import BytesIO
 from pathlib import Path
 from flask import Flask, render_template, request, jsonify, send_file, Response
 
+if hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 ROOT = Path(__file__).parent
 PLAYLISTS_DIR = ROOT / "playlists"
 TRANSCRIPTS_DIR = ROOT / "transcripts"
@@ -276,8 +282,8 @@ def download_file(filename):
 if __name__ == "__main__":
     PLAYLISTS_DIR.mkdir(parents=True, exist_ok=True)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    print("\n" + "═" * 60)
-    print("  🎙️  TTS Corpus Builder Web Interface")
-    print("  👉  Open in your browser: http://127.0.0.1:5000")
-    print("═" * 60 + "\n")
+    print("\n" + "=" * 60)
+    print("  [TTS] TTS Corpus Builder Web Interface")
+    print("  [URL] Open in your browser: http://127.0.0.1:5000")
+    print("=" * 60 + "\n")
     app.run(host="127.0.0.1", port=5000, debug=False)
